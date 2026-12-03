@@ -384,3 +384,34 @@ describe('newsletter reader', () => {
     expect(parseStats({ total_sent: 12, total_unique_opened: 9, total_clicked: 6, average_open_rate: 0.8 })).toEqual({ sent: 12, opened: 9, clicked: 6, openRate: 0.8, clickRate: null });
   });
 });
+
+describe('revenue (signed) and cash collected, like the sheet Dashboard since 2026-12-03', () => {
+  const CATS = ['Consultation', 'Build', 'Maintenance', 'Training', 'Other'];
+  const row = (date: string, direction: string, category: string, amount: number, status = 'Received') =>
+    ({ date, direction, channel: 'Upwork', category, who: 'X', amount, howPaid: '', status, notes: '', sourceId: '' });
+  const books = [
+    row('2026-11-01', 'In', 'Build', 1000),
+    row('2026-11-02', 'In', 'Software', 529.8),          // refund from a tool: not cash collected
+    row('2026-11-03', 'In', 'Training', 250),
+    row('2026-11-04', 'Out', 'Training', 250, 'Paid'),   // refund to a client: comes off
+    row('2026-11-05', 'In', 'Build', 400, 'Pending'),    // not landed yet
+    row('2026-11-06', 'Out', 'Software', 99, 'Paid'),
+  ];
+  const deals = [
+    { date: '2026-11-01', client: 'A', channel: 'Upwork', category: 'Build', value: 1000, status: 'Done', notes: '' },
+    { date: '2026-11-03', client: 'B', channel: 'Upwork', category: 'Training', value: 1000, status: 'Cancelled', notes: '' },
+    { date: '2026-11-20', client: 'C', channel: 'Upwork', category: 'Build', value: 1650, status: 'Open', notes: '' },
+  ];
+  const nov = { start: '2026-11-01', end: '2026-11-30' };
+
+  it('counts signed work without cancelled deals, and client cash net of client refunds', async () => {
+    const { revenueAndCash, signedMonthly } = await import('@/lib/metrics');
+    const rc = revenueAndCash(deals, books, CATS, nov);
+    expect(rc.revenue).toBe(2650);
+    expect(rc.cash).toBe(1000);
+    expect(rc.owedAllTime).toBe(1650);
+    expect(rc.openDeals.map((d) => d.client)).toEqual(['C']);
+    const last = signedMonthly(deals, books, CATS, '2026-11-25', 2).pop()!;
+    expect([last.signed, last.cash, last.signedRun, last.cashRun]).toEqual([2650, 1000, 2650, 1000]);
+  });
+});

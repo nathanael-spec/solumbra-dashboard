@@ -27,6 +27,23 @@ Rules the dashboard follows:
 - **Costs out** is every `Out` row. Payment fees are `Out` rows, so profit is net of fees.
 - A row whose Channel is not in your list and not `Overhead` is shown as a warning on the Money page and counted nowhere in the channel table.
 
+## Signed (optional), what makes Revenue
+
+One row per deal, typed the day the client says yes, paid or not. The Money page
+and the ClickUp board show this as **Revenue**, next to **Cash collected** from the
+Ledger. Without this tab the dashboard still works and the Revenue tile says the tab
+is missing.
+
+| Column | What goes in it |
+|---|---|
+| Date signed | The day the client said yes. |
+| Client | Who signed. |
+| Channel | How they found you, same list as the Ledger. |
+| Category | Consultation, Build, Maintenance or Training. |
+| Signed value | The full price agreed. |
+| Status | Open (still being paid), Done (paid in full) or Cancelled (not counted). |
+| Notes | Anything worth remembering. |
+
 ## Recurring
 
 | Column | What goes in it |

@@ -1,5 +1,5 @@
 import { unstable_cache } from 'next/cache';
-import type { Blob, Source, StageEvent, Card, DashConfig, VollnaData } from '../types';
+import type { Blob, Source, StageEvent, Card, DashConfig, VollnaData, SignedRow } from '../types';
 import { has, readConfig } from '../config';
 import { attempt, now, off } from './util';
 import { readPnl, readDashboardSheet, readUpworkSheet } from './sheets';
@@ -37,6 +37,12 @@ async function readUpwork(config: DashConfig): Promise<Source<VollnaData>> {
 /** One sheet read carries several tabs. This hands each tab its own answer. */
 function part<T extends object, K extends keyof T>(s: Source<T>, key: K): Source<T[K]> {
   return s.ok ? { ok: true, data: s.data[key], fetchedAt: s.fetchedAt } : { ok: false, error: s.error, fetchedAt: s.fetchedAt, off: s.off };
+}
+
+/** The Signed tab is optional: a sheet without it answers "not connected", not an error. */
+function signedOf(s: Source<{ signed: SignedRow[] | null }>): Source<SignedRow[]> {
+  if (!s.ok) return { ok: false, error: s.error, fetchedAt: s.fetchedAt, off: s.off };
+  return s.data.signed ? { ok: true, data: s.data.signed, fetchedAt: s.fetchedAt } : { ok: false, error: 'The P&L sheet has no Signed tab.', fetchedAt: s.fetchedAt, off: true };
 }
 
 /** Reads a tool only when its key is present; otherwise says "not connected". */
@@ -77,6 +83,7 @@ export async function collect(): Promise<Blob> {
     config,
     ledger: part(pnl, 'ledger'),
     recurring: part(pnl, 'recurring'),
+    signed: signedOf(pnl),
     runs: part(dash, 'runs'),
     stageLog,
     notes: part(dash, 'notes'),

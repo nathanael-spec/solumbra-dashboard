@@ -4,7 +4,7 @@ import { Tile, Problem } from '@/components/Tile';
 import { BarList, Change, Hero, KV, Table } from '@/components/Bits';
 import { Bars, Lines, C1, C2, C3 } from '@/components/Charts';
 import { money, plural, setCurrency, shortDate } from '@/lib/format';
-import { channels, clientList, fixedMonthly, moneyTotals, monthly, otherMoneyIn, spendByCategory, trimLeading, unchannelled, unitEconomics } from '@/lib/metrics';
+import { channels, clientList, fixedMonthly, moneyTotals, revenueAndCash, signedMonthly, monthly, otherMoneyIn, spendByCategory, trimLeading, unchannelled, unitEconomics } from '@/lib/metrics';
 import { pipelineValue, upcomingCharges } from '@/lib/money';
 import { STAGE_TITLE } from '@/lib/stages';
 import type { Blob } from '@/lib/types';
@@ -32,6 +32,11 @@ export function MoneyBoard({ blob, period, periods, today, token }: {
   const versus = 'the same stretch before';
 
   const m = moneyTotals(ledger, period);
+  const signed = blob.signed.ok ? blob.signed.data : null;
+  const rc = revenueAndCash(signed ?? [], ledger, categories, period);
+  const rcb = before ? revenueAndCash(signed ?? [], ledger, categories, before) : null;
+  const sm = trimLeading(signedMonthly(signed ?? [], ledger, categories, today, 12), (x) => x.signed > 0 || x.cash > 0);
+  const deals = (signed ?? []).filter((s) => s.date >= period.start && s.date <= period.end).sort((a, b) => b.date.localeCompare(a.date));
   const mb = before ? moneyTotals(ledger, before) : null;
   const other = otherMoneyIn(ledger, categories, period);
   const months = trimLeading(monthly(ledger, today, 12), (x) => x.inAmt > 0 || x.outAmt > 0);
@@ -71,11 +76,21 @@ export function MoneyBoard({ blob, period, periods, today, token }: {
         </nav>
       </header>
 
-      <Tile title="Money in" span={3} bigTitle={`Money in, ${label}`}
+      <Tile title="Revenue" span={3} bigTitle={`Signed work, ${label}`}
+        big={signed ? <Table head={['Signed', 'Client', 'Category', 'Channel', 'Status', 'Value']} numeric={[5]} rows={deals.map((s) => [shortDate(s.date), s.client, s.category, s.channel, s.status, money(s.value, true)])} /> : undefined}>
+        {signed ? (
+          <>
+            <Hero value={money(rc.revenue)} />
+            {rcb ? <Change now={rc.revenue} before={rcb.revenue} fmt={money} versus={versus} /> : null}
+            <div className="sub-line">All work signed, paid or not.</div>
+          </>
+        ) : <Problem text="Revenue needs a Signed tab in the P&L sheet." />}
+      </Tile>
+      <Tile title="Cash collected" span={3} bigTitle={`Money in, ${label}`}
         big={<Table head={['Date', 'Who', 'Category', 'Channel', 'Status', 'Amount']} numeric={[5]} rows={rows.filter((r) => r.direction === 'In').map((r) => [shortDate(r.date), r.who, r.category, r.channel, r.status, money(r.amount, true)])} />}>
-        <Hero value={money(m.revenueIn)} />
-        {mb ? <Change now={m.revenueIn} before={mb.revenueIn} fmt={money} versus={versus} /> : null}
-        <div className="sub-line">{money(m.cashCollected)} received{m.pendingIn ? `, ${money(m.pendingIn)} still pending` : ''}.{other.amount ? ` ${money(other.amount)} of it is a refund, not a client.` : ''}</div>
+        <Hero value={money(rc.cash)} />
+        {rcb ? <Change now={rc.cash} before={rcb.cash} fmt={money} versus={versus} /> : null}
+        <div className="sub-line">{signed ? `${money(rc.owedAllTime)} still to collect, all time.` : 'Client money that landed.'}{other.amount ? ` ${money(other.amount)} of money in is not a client payment, so it is not counted.` : ''}</div>
       </Tile>
       <Tile title="Money out" span={3} bigTitle={`Money out, ${label}`}
         big={<Table head={['Date', 'Who', 'Category', 'Channel', 'Amount']} numeric={[4]} rows={rows.filter((r) => r.direction === 'Out').map((r) => [shortDate(r.date), r.who, r.category, r.channel, money(r.amount, true)])} />}>
@@ -86,12 +101,20 @@ export function MoneyBoard({ blob, period, periods, today, token }: {
       <Tile title="Profit" span={3}>
         <Hero value={money(m.profit)} />
         {mb ? <Change now={m.profit} before={mb.profit} fmt={money} versus={versus} /> : null}
-        <div className="sub-line">Money in minus money out.</div>
+        <div className="sub-line">{m.margin === null ? 'Money in minus money out.' : `Money in minus money out. You keep ${Math.round(m.margin * 100)}% of each dollar.`}</div>
       </Tile>
-      <Tile title="Margin" span={3}>
-        <Hero value={m.margin === null ? 'none yet' : `${Math.round(m.margin * 100)}%`} small={m.margin === null} />
-        <div className="sub-line">{m.margin === null ? 'Margin needs money in first.' : 'Of every dollar in, what is left after costs.'}</div>
-      </Tile>
+
+      {signed ? (
+        <>
+          <Tile title="Signed and collected, each month" span={7}
+            big={<Table head={['Month', 'Signed', 'Collected', 'Signed so far', 'Collected so far']} numeric={[1, 2, 3, 4]} rows={sm.map((x) => [x.label, money(x.signed), money(x.cash), money(x.signedRun), money(x.cashRun)])} />}>
+            <Bars data={sm} x="label" series={[{ key: 'signed', name: 'Revenue, signed', color: C3 }, { key: 'cash', name: 'Cash collected', color: C1 }]} tall />
+          </Tile>
+          <Tile title="Signed and collected, added up" span={5} foot="The gap between the two lines is what clients still owe.">
+            <Lines data={sm} x="label" series={[{ key: 'signedRun', name: 'Revenue, signed', color: C3 }, { key: 'cashRun', name: 'Cash collected', color: C1 }]} tall />
+          </Tile>
+        </>
+      ) : null}
 
       <Tile title="Money in and money out, each month" span={7}
         big={<Table head={['Month', 'In', 'Out', 'Profit', 'Profit so far']} numeric={[1, 2, 3, 4]} rows={months.map((x) => [x.label, money(x.inAmt), money(x.outAmt), money(x.net), money(x.running)])} />}>

@@ -35,6 +35,17 @@ export interface LedgerRow {
   sourceId: string;
 }
 
+/** One deal on the Signed tab: the day the client said yes, paid or not. This is revenue. */
+export interface SignedRow {
+  date: string;          // YYYY-MM-DD, the day it was signed
+  client: string;
+  channel: string;
+  category: string;
+  value: number;
+  status: string;        // Open, Done, Cancelled. Cancelled is not revenue.
+  notes: string;
+}
+
 export interface RecurringRow {
   item: string;
   what: string;
@@ -186,6 +197,7 @@ export interface Blob {
   config: DashConfig;
   ledger: Source<LedgerRow[]>;
   recurring: Source<RecurringRow[]>;
+  signed: Source<SignedRow[]>;   // the Signed tab; off when the sheet has no such tab
   runs: Source<RunRow[]>;
   stageLog: Source<StageEvent[]>;
   notes: Source<NoteRow[]>;

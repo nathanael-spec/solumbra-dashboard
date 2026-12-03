@@ -2,10 +2,10 @@
 
 import { Tile, Problem } from '@/components/Tile';
 import { BarList, Change, Hero, KV, Table } from '@/components/Bits';
-import { Bars, Lines, C1, C2 } from '@/components/Charts';
+import { Bars, Lines, C1, C2, C3 } from '@/components/Charts';
 import { useDash } from '@/lib/store';
 import { money, pct, plural, shortDate } from '@/lib/format';
-import { channels, fixedMonthly, moneyTotals, monthly, trimLeading, otherMoneyIn, spendByCategory, unchannelled } from '@/lib/metrics';
+import { channels, fixedMonthly, moneyTotals, revenueAndCash, signedMonthly, monthly, trimLeading, otherMoneyIn, spendByCategory, unchannelled } from '@/lib/metrics';
 import { daysBetween } from '@/lib/period';
 
 export default function MoneyPage() {
@@ -30,14 +30,29 @@ export default function MoneyPage() {
   const stripe = blob.stripe.ok ? blob.stripe.data : null;
   const rows = ledger.filter((r) => r.date >= period.start && r.date <= period.end).sort((a, b) => b.date.localeCompare(a.date));
   const label = period.label.toLowerCase();
+  const signed = blob.signed.ok ? blob.signed.data : null;
+  const rc = revenueAndCash(signed ?? [], ledger, categories, period);
+  const rcb = before ? revenueAndCash(signed ?? [], ledger, categories, before) : null;
+  const sm = trimLeading(signedMonthly(signed ?? [], ledger, categories, today, 6), (x) => x.signed > 0 || x.cash > 0);
+  const deals = (signed ?? []).filter((s) => s.date >= period.start && s.date <= period.end).sort((a, b) => b.date.localeCompare(a.date));
 
   return (
     <main className="page">
-      <Tile title="Money in" span={3} bigTitle={`Money in, ${label}`}
+      <Tile title="Revenue" span={3} bigTitle={`Signed work, ${label}`}
+        big={signed ? <Table head={['Signed', 'Client', 'Category', 'Channel', 'Status', 'Value']} numeric={[5]} rows={deals.map((s) => [shortDate(s.date), s.client, s.category, s.channel, s.status, money(s.value, true)])} /> : undefined}>
+        {signed ? (
+          <>
+            <Hero value={money(rc.revenue)} />
+            <Change now={rc.revenue} before={rcb?.revenue} fmt={money} versus={versus} />
+            <div className="sub-line">All work signed in this period, paid or not.</div>
+          </>
+        ) : <Problem text="Revenue needs a Signed tab in the P&L sheet, one row per deal." />}
+      </Tile>
+      <Tile title="Cash collected" span={3} bigTitle={`Money in, ${label}`}
         big={<Table head={['Date', 'Who', 'Category', 'Channel', 'Status', 'Amount']} numeric={[5]} rows={rows.filter((r) => r.direction === 'In').map((r) => [shortDate(r.date), r.who, r.category, r.channel, r.status, money(r.amount, true)])} />}>
-        <Hero value={money(m.revenueIn)} />
-        <Change now={m.revenueIn} before={mb?.revenueIn} fmt={money} versus={versus} />
-        <div className="sub-line">{money(m.cashCollected)} received{m.pendingIn ? `, ${money(m.pendingIn)} pending` : ''}{other.amount ? `. ${money(other.amount)} of it is a refund or other money, not a client payment` : ''}</div>
+        <Hero value={money(rc.cash)} />
+        <Change now={rc.cash} before={rcb?.cash} fmt={money} versus={versus} />
+        <div className="sub-line">{signed ? `${money(rc.owedAllTime)} still to collect, all time.` : 'Client money that landed.'}{other.amount ? ` ${money(other.amount)} of money in is not a client payment, so it is not counted here.` : ''}</div>
       </Tile>
       <Tile title="Money out" span={3} bigTitle={`Money out, ${label}`}
         big={<Table head={['Date', 'Who', 'Category', 'Channel', 'Amount']} numeric={[4]} rows={rows.filter((r) => r.direction === 'Out').map((r) => [shortDate(r.date), r.who, r.category, r.channel, money(r.amount, true)])} />}>
@@ -47,11 +62,20 @@ export default function MoneyPage() {
       <Tile title="Profit" span={3}>
         <Hero value={money(m.profit)} />
         <Change now={m.profit} before={mb?.profit} fmt={money} versus={versus} />
+        <div className="sub-line">{m.margin === null ? 'Money in minus money out.' : `Money in minus money out. You keep ${pct(m.margin * 100, 0)} of each dollar.`}</div>
       </Tile>
-      <Tile title="Margin" span={3}>
-        {m.margin === null ? <Hero value="no money in yet" small /> : <Hero value={pct(m.margin * 100, 0)} />}
-        <div className="sub-line">{m.margin === null ? 'Margin needs money in to mean anything.' : 'The share of money in that is left after costs.'}</div>
-      </Tile>
+
+      {signed ? (
+        <>
+          <Tile title="Signed and collected, each month" span={7}
+            big={<Table head={['Month', 'Signed', 'Collected', 'Signed so far', 'Collected so far']} numeric={[1, 2, 3, 4]} rows={sm.map((x) => [x.label, money(x.signed), money(x.cash), money(x.signedRun), money(x.cashRun)])} />}>
+            <Bars data={sm} x="label" series={[{ key: 'signed', name: 'Revenue, signed', color: C3 }, { key: 'cash', name: 'Cash collected', color: C1 }]} tall />
+          </Tile>
+          <Tile title="Signed and collected, added up" span={5} foot="The gap between the two lines is what clients still owe you.">
+            <Lines data={sm} x="label" series={[{ key: 'signedRun', name: 'Revenue, signed', color: C3 }, { key: 'cashRun', name: 'Cash collected', color: C1 }]} tall />
+          </Tile>
+        </>
+      ) : null}
 
       <Tile title="Money in and money out, last 6 months" span={7}
         big={<Table head={['Month', 'In', 'Out', 'Profit', 'Profit so far']} numeric={[1, 2, 3, 4]} rows={months.map((x) => [x.label, money(x.inAmt), money(x.outAmt), money(x.net), money(x.running)])} />}>

@@ -3,7 +3,7 @@
  * fetching. That keeps the numbers testable and lets the page filter without
  * asking the server again.
  */
-import type { Booking, Card, LedgerRow, NewsletterData, NewsletterSub, Proposal, RecurringRow, RetroDay, RunRow, StageEvent, InstantlyData } from './types';
+import type { Booking, Card, LedgerRow, SignedRow, NewsletterData, NewsletterSub, Proposal, RecurringRow, RetroDay, RunRow, StageEvent, InstantlyData } from './types';
 import { addDays, daysBetween, inPeriod, lastWeeks, weekStart } from './period';
 import { STAGES, type Stage } from './stages';
 
@@ -53,6 +53,71 @@ export function moneyTotals(ledger: LedgerRow[], p: { start: string; end: string
     cashCollected: sum(rows.filter((r) => isIn(r) && r.status === 'Received')),
     pendingIn: sum(rows.filter((r) => isIn(r) && r.status === 'Pending')),
   };
+}
+
+/* ------------------------------------------ revenue (signed) and cash collected */
+
+/**
+ * Revenue is signed work, from the Signed tab: every deal by the day it was
+ * signed, paid or not, Cancelled left out. Cash collected is client money that
+ * landed: ledger In rows with an income category (not Other, not Pending),
+ * minus Out rows with an income category, which are refunds to clients. A
+ * refund from a tool is not cash collected. Same rules as the sheet's Dashboard.
+ */
+const liveDeal = (s: SignedRow) => s.status.trim().toLowerCase() !== 'cancelled';
+const incomeCats = (categories: string[]) => categories.map((c) => c.toLowerCase()).filter((c) => c !== 'other');
+
+export function clientCash(ledger: LedgerRow[], categories: string[], p: { start: string; end: string }): number {
+  const cats = incomeCats(categories);
+  let total = 0;
+  for (const r of ledger) {
+    if (!inPeriod(r.date, p) || !cats.includes(r.category.trim().toLowerCase())) continue;
+    if (isIn(r) && r.status !== 'Pending') total += r.amount;
+    else if (isOut(r)) total -= r.amount;
+  }
+  return Math.round(total * 100) / 100;
+}
+
+export function signedRevenue(signed: SignedRow[], p: { start: string; end: string }): number {
+  return Math.round(signed.filter((s) => liveDeal(s) && inPeriod(s.date, p)).reduce((t, s) => t + s.value, 0) * 100) / 100;
+}
+
+export interface RevenueCash { revenue: number; cash: number; owedAllTime: number; openDeals: SignedRow[] }
+
+/** Revenue and cash in the period, plus what clients still owe, all time. */
+export function revenueAndCash(signed: SignedRow[], ledger: LedgerRow[], categories: string[], p: { start: string; end: string }): RevenueCash {
+  const all = { start: '0000-01-01', end: '9999-12-31' };
+  const owed = signedRevenue(signed, all) - clientCash(ledger, categories, all);
+  return {
+    revenue: signedRevenue(signed, p),
+    cash: clientCash(ledger, categories, p),
+    owedAllTime: Math.max(0, Math.round(owed * 100) / 100),
+    openDeals: signed.filter((s) => s.status.trim().toLowerCase() === 'open'),
+  };
+}
+
+export interface SignedMonth { month: string; label: string; signed: number; cash: number; signedRun: number; cashRun: number }
+
+/** Signed against collected, month by month and added up, over the same rolling months as `monthly`. */
+export function signedMonthly(signed: SignedRow[], ledger: LedgerRow[], categories: string[], today: string, months = 6): SignedMonth[] {
+  const [y, m] = today.split('-').map(Number);
+  const out: SignedMonth[] = [];
+  for (let i = months - 1; i >= 0; i--) {
+    const d = new Date(Date.UTC(y, m - 1 - i, 1));
+    const key = d.toISOString().slice(0, 7);
+    const start = `${key}-01`;
+    const end = new Date(Date.UTC(y, m - i, 0)).toISOString().slice(0, 10);
+    const upTo = { start: '0000-01-01', end };
+    out.push({
+      month: key,
+      label: d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }),
+      signed: signedRevenue(signed, { start, end }),
+      cash: clientCash(ledger, categories, { start, end }),
+      signedRun: signedRevenue(signed, upTo),
+      cashRun: clientCash(ledger, categories, upTo),
+    });
+  }
+  return out;
 }
 
 export interface MonthPoint { month: string; label: string; inAmt: number; outAmt: number; net: number; running: number }

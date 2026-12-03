@@ -3,7 +3,7 @@
  * before a single tool is connected. `npm run demo` turns it on. Every name
  * here is fictional. The shapes are the same ones the real readers return.
  */
-import type { NewsletterSub, RetroData, RetroDay, RetroNumber, Blob, Booking, Card, DashConfig, LedgerRow, Proposal, RecurringRow, StageEvent } from '../types';
+import type { NewsletterSub, RetroData, RetroDay, RetroNumber, Blob, Booking, Card, DashConfig, LedgerRow, Proposal, RecurringRow, SignedRow, StageEvent } from '../types';
 import { now } from './util';
 
 const DAY = 86400000;
@@ -117,12 +117,21 @@ export function demoBlob(config: DashConfig): Blob {
     return { date: daysAgo(Math.round(62 - i * 1.7)), status: i % 13 === 5 ? 'inactive' : 'active', source, campaign };
   });
 
+  // Every paid client row is a signed deal, plus two signed and not yet paid.
+  const signed: SignedRow[] = ledger
+    .filter((x) => x.direction === 'In' && config.categories.includes(x.category))
+    .map((x) => ({ date: x.date, client: x.who, channel: x.channel, category: x.category, value: x.amount, status: 'Done', notes: '' }));
+  signed.push(
+    { date: daysAgo(9), client: 'Lind Coastal Supply', channel: ch('Upwork'), category: 'Build', value: 1800, status: 'Open', notes: '' },
+    { date: daysAgo(3), client: 'Petrova Skincare', channel: ch('Cold email'), category: 'Build', value: 1200, status: 'Open', notes: '' },
+  );
+
   const stamp = now();
   const ok = <T,>(data: T) => ({ ok: true as const, data, fetchedAt: stamp });
   return {
     generatedAt: stamp,
     config,
-    ledger: ok(ledger), recurring: ok(recurring),
+    ledger: ok(ledger), recurring: ok(recurring), signed: ok(signed),
     runs: ok([{ run: daysAgo(20), since: daysAgo(48), until: daysAgo(21), people: 1400, sent: 3100, bounced: 68, bouncePct: 2.2, replies: 41, human: 19, positive: 4, calls: 2, report: '' }]),
     stageLog: ok(log), notes: ok([]),
     cards: ok(cards), bookings: ok(bookings),

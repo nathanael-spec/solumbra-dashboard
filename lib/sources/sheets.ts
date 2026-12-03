@@ -14,7 +14,7 @@
  * Either way the hour long access key is kept in memory and renewed early.
  */
 import { createSign } from 'node:crypto';
-import type { LedgerRow, RecurringRow, RunRow, StageEvent, NoteRow, Proposal, VollnaData } from '../types';
+import type { LedgerRow, RecurringRow, SignedRow, RunRow, StageEvent, NoteRow, Proposal, VollnaData } from '../types';
 import { env, num } from './util';
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -192,10 +192,28 @@ export function parseNotes(rows: string[][]): NoteRow[] {
   return body.map((r) => ({ date: sheetDate(r[col('date')]), what: cell(r, col('what')), value: cell(r, col('value')), why: cell(r, col('why')) }));
 }
 
-export async function readPnl(): Promise<{ ledger: LedgerRow[]; recurring: RecurringRow[] }> {
+export function parseSigned(rows: string[][]): SignedRow[] {
+  const { col, body } = byHeading(rows);
+  const c = { date: col('date signed'), client: col('client'), channel: col('channel'), category: col('category'), value: col('signed value'), status: col('status'), notes: col('notes') };
+  return body
+    .filter((r) => cell(r, c.date) !== '' && cell(r, c.client) !== '')
+    .map((r) => ({ date: sheetDate(r[c.date]), client: cell(r, c.client), channel: cell(r, c.channel), category: cell(r, c.category), value: num(r[c.value]), status: cell(r, c.status), notes: cell(r, c.notes) }));
+}
+
+/** The Signed tab is optional. A sheet without it still reads, and signed comes back null. */
+export async function readPnl(): Promise<{ ledger: LedgerRow[]; recurring: RecurringRow[]; signed: SignedRow[] | null }> {
   const id = env('PNL_SHEET_ID');
-  const got = await readRanges(id, ['Ledger!A1:J1000', 'Recurring!A1:E200']);
-  return { ledger: parseLedger(got['Ledger!A1:J1000']), recurring: parseRecurring(got['Recurring!A1:E200']) };
+  const base = ['Ledger!A1:J1000', 'Recurring!A1:E200'];
+  let got: Record<string, string[][]>;
+  let signed: SignedRow[] | null = null;
+  try {
+    got = await readRanges(id, [...base, 'Signed!A1:G300']);
+    signed = parseSigned(got['Signed!A1:G300']);
+  } catch (e) {
+    if (!/Unable to parse range|400/.test(e instanceof Error ? e.message : String(e))) throw e;
+    got = await readRanges(id, base);
+  }
+  return { ledger: parseLedger(got['Ledger!A1:J1000']), recurring: parseRecurring(got['Recurring!A1:E200']), signed };
 }
 
 /** The dashboard's own tabs. They may live in the P&L sheet or in a second sheet. */
